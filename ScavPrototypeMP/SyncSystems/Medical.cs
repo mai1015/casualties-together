@@ -2649,6 +2649,10 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
     // where its not really important to send character health right now and doesnt even matter if it arrives
 
     static Queue<NetBody> server_tosend_queue = new Queue<NetBody>();
+    // instance id -> forced, for bodies still waiting in the queue.
+    // the send reads the body when it leaves the queue, so a second entry for a waiting body only repeated
+    // a full compressed reliable packet (turret fire queued one per limb hit). only a forced entry goes reliable.
+    static readonly Dictionary<int, bool> server_tosend_pending = new Dictionary<int, bool>();
     public static void Server_QueueSendCharacterHealth(NetBody nb, bool force = false) {
         Con.ConFailIfNetworkIsRunningAndIsClient();
 
@@ -2656,6 +2660,13 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
             if (force)
                 nb.healthConfirm = true;
             nb._SERVER_healthsync_skip_frame = true;
+            int id = nb.GetInstanceID();
+            if (server_tosend_pending.TryGetValue(id, out bool waitingForced)) {
+                if (force && !waitingForced)
+                    server_tosend_pending[id] = true;
+                return;
+            }
+            server_tosend_pending[id] = force;
             server_tosend_queue.Enqueue(nb);
 
         }
@@ -2822,10 +2833,24 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
 
         if (server_tosend_queue.Count > 0) {
             var nb = server_tosend_queue.Dequeue();
+            // a destroyed NetBody still has its id. the entry has to leave the pending map either way.
+            bool forced = false;
+            if (!ReferenceEquals(nb, null)) {
+                int id = nb.GetInstanceID();
+                if (server_tosend_pending.TryGetValue(id, out forced))
+                    server_tosend_pending.Remove(id);
+                else
+                    forced = true;
+            }
             if (nb != null) {
                 nb._SERVER_healthsync_skip_frame = true;
-                Server_SendCharacterHealth(nb, true);
+                // unforced is a drink, a wound action, a mood step. a lost one is resent by the round robin
+                // a cycle or two later (it skips this body once because of the flag above).
+                // a confirm is consumed by this send, so it always goes reliable.
+                Server_SendCharacterHealth(nb, forced || nb.healthConfirm);
             }
+        } else if (server_tosend_pending.Count > 0) {
+            server_tosend_pending.Clear();
         }
 
 

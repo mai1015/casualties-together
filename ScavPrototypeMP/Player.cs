@@ -944,11 +944,99 @@ namespace Together {
             }
         }
 
+        // a corpse that had stopped still went out 10x a second, to every viewer within 40 units.
+        // a body whose limbs moved in the last RagSettle keeps the full rate, so the rest pose is repeated against loss.
+        // a still one goes out once per RagKeepAlive, and right away to a viewer that has not had it.
+        const float RagSettle = 0.5f;
+        const float RagKeepAlive = 1f;
+        // the client only pastes a limb that is more than 0.05 off, so this is under anything it would show.
+        const float RagMoveSqr = 0.02f * 0.02f;
+        const float RagTurn = 2f;
+        const float RagRecheck = 0.05f;
+
+        sealed class RagPose {
+            internal Vector2[] pos;
+            internal float[] rot;
+            internal float movedAt;
+            internal float checkedAt;
+            internal float seenAt;
+        }
+
+        // per body, shared by every viewer. per viewer, when each body last went out.
+        static readonly Dictionary<int, RagPose> _ragPoses = new Dictionary<int, RagPose>();
+        static readonly List<int> _ragStale = new List<int>();
+        static float _ragPruneAt;
+        readonly Dictionary<int, float> _ragSentAt = new Dictionary<int, float>();
+
+        static void RagSnapshot(RagPose pose, Limb[] limbs) {
+            for (int i = 0; i < limbs.Length; i++) {
+                Limb limb = limbs[i];
+                if (limb == null || limb.rb == null)
+                    continue;
+                pose.pos[i] = limb.rb.position;
+                pose.rot[i] = limb.rb.rotation;
+            }
+        }
+
+        // the reference pose only moves when a limb leaves the band, so a slow slide still counts.
+        static bool RagMoving(Body body, int id, float now) {
+            Limb[] limbs = body.limbs;
+            if (limbs == null)
+                return true;
+            if (now - _ragPruneAt > 5f) {
+                _ragPruneAt = now;
+                _ragStale.Clear();
+                foreach (KeyValuePair<int, RagPose> kv in _ragPoses) {
+                    if (now - kv.Value.seenAt > 5f)
+                        _ragStale.Add(kv.Key);
+                }
+                for (int i = 0; i < _ragStale.Count; i++)
+                    _ragPoses.Remove(_ragStale[i]);
+            }
+            if (!_ragPoses.TryGetValue(id, out RagPose pose) || pose.pos.Length != limbs.Length) {
+                pose = new RagPose {
+                    pos = new Vector2[limbs.Length],
+                    rot = new float[limbs.Length],
+                    movedAt = now,
+                    checkedAt = now,
+                    seenAt = now
+                };
+                RagSnapshot(pose, limbs);
+                _ragPoses[id] = pose;
+                return true;
+            }
+            pose.seenAt = now;
+            if (now - pose.checkedAt >= RagRecheck) {
+                pose.checkedAt = now;
+                bool moved = false;
+                for (int i = 0; i < limbs.Length; i++) {
+                    Limb limb = limbs[i];
+                    if (limb == null || limb.rb == null) {
+                        moved = true;
+                        break;
+                    }
+                    Rigidbody2D rb = limb.rb;
+                    if ((rb.position - pose.pos[i]).sqrMagnitude > RagMoveSqr || Mathf.Abs(Mathf.DeltaAngle(rb.rotation, pose.rot[i])) > RagTurn) {
+                        moved = true;
+                        break;
+                    }
+                }
+                if (moved) {
+                    RagSnapshot(pose, limbs);
+                    pose.movedAt = now;
+                }
+            }
+            return now - pose.movedAt < RagSettle;
+        }
+
         // krok v4. each viewer gets the ragdolls near them. the host does not send this to itself.
         void Server_SendRagdollPackets() {
             if (IsLocal)
                 return;
             NetDataWriter writer = ragdollpacketwriter;
+            float now = Time.unscaledTime;
+            if (_ragSentAt.Count > visiblebodies.Count * 4 + 64)
+                _ragSentAt.Clear();
             for (int i = 0; i < visiblebodies.Count; i++) {
                 NetBody visible = visiblebodies[i];
                 if (visible == null || visible.body == null)
@@ -957,6 +1045,11 @@ namespace Together {
                     continue;
                 if (visible.plr == this && !Server_HasForcedServerOwnershipOfBody())
                     continue;
+                int ragId = visible.GetInstanceID();
+                bool moving = RagMoving(visible.body, ragId, now);
+                if (!moving && _ragSentAt.TryGetValue(ragId, out float sentAt) && now - sentAt < RagKeepAlive)
+                    continue;
+                _ragSentAt[ragId] = now;
                 writer.ResetKeepMsgId();
                 writer.Put((ushort)visible.netId);
                 int length = writer.Length;

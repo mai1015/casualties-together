@@ -1053,6 +1053,31 @@ namespace Together {
         [SyncVarFlags(SyncFlags.AlwaysRollback)]
         public SyncVar<float> condition; // aka health for buildings
 
+        // item condition only, never building health.
+        // rot, burn and drain move it a hair every frame, so the raw float was in every state packet.
+        // a step of ConditionStep, an edge (empty, low, full), or ConditionSettle of drift goes out exact.
+        // clients branch on <= 0, 0.02, 0.05 and >= 1, so values near those are never held back.
+        const float ConditionStep = 0.005f;
+        const float ConditionLow = 0.06f;
+        const float ConditionSettle = 1f;
+        float _conditionSentAt = -1000f;
+        // the item FixSyringeHold.End last saw. a new mesh has to be seen once before its first change.
+        int _syringeItemId;
+
+        bool ItemConditionDue(float live) {
+            float sent = condition.Value;
+            if (live == sent) {
+                return false;
+            }
+            if (live <= ConditionLow || sent <= ConditionLow || live >= 1f || sent >= 1f) {
+                return true;
+            }
+            if (Mathf.Abs(live - sent) >= ConditionStep) {
+                return true;
+            }
+            return Time.unscaledTime - _conditionSentAt >= ConditionSettle;
+        }
+
         // item stuff
         public SyncVar<byte> compressedboughtitemtime;
         public float boughtitemtime { get { return compressedboughtitemtime.Value / 0.85f; } set { compressedboughtitemtime.Value = (byte)(Mathf.Clamp(value, 0, 300f) * 0.85f); } }  // cuz its 0 to 300 
@@ -1680,7 +1705,8 @@ namespace Together {
             if (item.condition < 0f) {
                 item.condition = 0f;
             }
-            if (condition.Value != item.condition) {
+            // same dead band as the write, or a rotting bag row is dirty every check.
+            if (ItemConditionDue(item.condition)) {
                 return true;
             }
             if (favourited.Value != item.favourited) {
@@ -1883,6 +1909,9 @@ namespace Together {
         internal void WriteObjectIntoPacket() {
             EnsureParts();
             FixSyringeHold.Begin(this, out FixSyringeHold.Snap syringe);
+            // End punches the container fields when the live condition moved since its last call.
+            // a held condition is not in this packet, so only a sent condition or liquid change needs it.
+            bool syringeDue = true;
 
             {
                 bool has_rb = _rbLive && _rb != null;
@@ -1923,7 +1952,11 @@ namespace Together {
                     item.condition = 0f;
                 }
 
-                condition.Value = item.condition;
+                bool conditionSent = ItemConditionDue(item.condition);
+                if (conditionSent) {
+                    condition.Value = item.condition;
+                    _conditionSentAt = Time.unscaledTime;
+                }
                 favourited.Value = item.favourited;
 #if FULLGAME
                 itemLabel.Value = item.label ?? "";
@@ -1983,10 +2016,17 @@ namespace Together {
                 }
 
 
+                bool liquidChanged = false;
                 {
                     if (_waterLive && _water != null) {
-                        SyncLiquidStack(_water);
+                        liquidChanged = SyncLiquidStack(_water);
                     }
+                }
+
+                int itemId = item.GetInstanceID();
+                syringeDue = conditionSent || liquidChanged || itemId != _syringeItemId;
+                if (syringeDue) {
+                    _syringeItemId = itemId;
                 }
 
             } else if (_buildLive && _build != null) {
@@ -2011,10 +2051,10 @@ namespace Together {
                     specialdata1.Value = (byte)Mathf.Clamp(Mathf.CeilToInt(gun.cooldown), 0, 255);
                 } else if (b.TryGetComponent(out DrillPod_Update_MultiplayerPatch.DrillPodMultiplayerRewrite drel)) {
                     specialdata1.Value = drel.working.ToByte();
-                } else if (go.TryGetComponent(out SpiderHandler spider)) {
-                    spider_target.Value = spider.target;
-                    spider_biteCooldown.Value = spider.biteCooldown;
-                    spider_stunTime.Value = spider.stunTime;
+                } else if (go.TryGetComponent(out SpiderHandler _)) {
+                    // spider_target, spider_biteCooldown and spider_stunTime are never read on a client.
+                    // the two timers ticked every frame, so every fighting spider sent them each state.
+                    // the branch stays so a spider does not fall through to the checks below.
                 } else if (go.TryGetComponent(out GrabberPlant grabber)) {
                     // tip and the bone scale, only while a player is in this chunk. the next write after they walk in carries the host tip.
                     if (GrabberPlant_Update_MultiplayerPatch.Live(go.transform.position)) {
@@ -2035,9 +2075,8 @@ namespace Together {
                     specialdata1.Value = Traverse.Create(piston).Field("up").GetValue<bool>().ToByte();
                 } else if (b.TryGetComponent(out CrystalEnemy manifestation)) {
                     // bit0 stuck. specialdata2 is the windup timer so the client hum matches.
-                    Traverse manifest = Traverse.Create(manifestation);
-                    specialdata1.Value = manifest.Field("stuck").GetValue<bool>().ToByte();
-                    specialdata2.Value = manifest.Field("timeBeforeAttack").GetValue<float>();
+                    specialdata1.Value = CrystalWire.Stuck(manifestation).ToByte();
+                    specialdata2.Value = CrystalWire.WireTimer(CrystalWire.Timer(manifestation));
 #if FULLGAME
                 } else if (b.TryGetComponent(out LaserDroneScript cryoDrone)) {
                     specialdata1.Value = cryoDrone.open.ToByte();
@@ -2051,18 +2090,23 @@ namespace Together {
                 }
             }
 
-            FixSyringeHold.End(this, syringe);
+            if (syringeDue) {
+                FixSyringeHold.End(this, syringe);
+            }
         }
 
         // a water stack is a few liquids. the old dictionaries, Except, and Intersect were discarded every packet.
         // remove then add is what marks the synclist. writing the millilitres in place would not.
-        private void SyncLiquidStack(WaterContainerItem wci) {
+        // true when the synclist was touched.
+        private bool SyncLiquidStack(WaterContainerItem wci) {
+            bool changed = false;
             List<LiquidStack> stack = wci.stack;
             Dictionary<string, byte> reg = Item_SetupItems_Listener.LiquidIdRegistry;
             for (int i = _liquidStack.Count - 1; i >= 0; i--) {
                 byte id = _liquidStack[i].LiquidId;
                 if (!LastLiquidMl(stack, reg, id, out float ml) || (ml != _liquidStack[i].LiquidMl)) {
                     _liquidStack.RemoveAt(i);
+                    changed = true;
                 }
             }
             for (int i = stack.Count - 1; i >= 0; i--) {
@@ -2079,7 +2123,9 @@ namespace Together {
                     LiquidId = id,
                     LiquidMl = amount
                 });
+                changed = true;
             }
+            return changed;
         }
 
         // the dictionary kept the last row when one liquid was listed twice.
@@ -2870,9 +2916,7 @@ namespace Together {
             } else if (b.TryGetComponent(out PistonScript piston)) {
                 // clientPistonFollowHost reads specialdata1 each Update; nothing else to apply here.
             } else if (b.TryGetComponent(out CrystalEnemy manifestation)) {
-                Traverse manifest = Traverse.Create(manifestation);
-                manifest.Field("stuck").SetValue(specialdata1.Value != 0);
-                manifest.Field("timeBeforeAttack").SetValue(specialdata2.Value);
+                CrystalWire.Set(manifestation, specialdata1.Value != 0, specialdata2.Value);
 #if FULLGAME
             } else if (b.TryGetComponent(out LaserDroneScript cryoDrone)) {
                 TrapClaim.ClientCryoFollowHost(cryoDrone);
