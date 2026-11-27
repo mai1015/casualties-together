@@ -17,7 +17,7 @@ internal static class FindTheBug {
     internal static void Install(Harmony harmony) {
         _harmony = harmony;
         if (Enabled == null && Plugin.main != null) {
-            Enabled = Plugin.main.Config.Bind("Probe", "FindTheBug", true, "Evidence loggers. Off skips their hooks. Also on while mp verbose is on.");
+            Enabled = Plugin.main.Config.Bind("Probe", "FindTheBug", false, "Evidence loggers (bag scans, flashlight/ragdoll/host-physics/crystal probes). Off skips them. Also on while mp verbose is on.");
         }
         Arm();
     }

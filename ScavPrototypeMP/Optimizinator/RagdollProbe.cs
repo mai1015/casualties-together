@@ -27,6 +27,8 @@ internal static class RagdollProbe {
     static int _prunePendingAt = StaleIds.FirstThreshold;
 
     internal static void MarkPaste(Body body) {
+        if (!KrokV5Optimization.FindTheBug.On)
+            return;
         if (body == null) {
             return;
         }
@@ -37,6 +39,8 @@ internal static class RagdollProbe {
     }
 
     internal static void MarkWrite(Body body) {
+        if (!KrokV5Optimization.FindTheBug.On)
+            return;
         if (body == null) {
             return;
         }
@@ -47,6 +51,8 @@ internal static class RagdollProbe {
     }
 
     internal static void Pack(Body body, bool standing, Vector2 vel, bool carried) {
+        if (!KrokV5Optimization.FindTheBug.On)
+            return;
         if (body == null) {
             return;
         }
@@ -61,6 +67,8 @@ internal static class RagdollProbe {
     }
 
     internal static void Event(Body body, string why, string extra = null) {
+        if (!KrokV5Optimization.FindTheBug.On)
+            return;
         if (body == null || string.IsNullOrEmpty(why)) {
             return;
         }
@@ -77,6 +85,8 @@ internal static class RagdollProbe {
     }
 
     internal static void Tick(Body body) {
+        if (!KrokV5Optimization.FindTheBug.On)
+            return;
         if (!Net.IsRunning || body == null) {
             return;
         }

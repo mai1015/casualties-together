@@ -18,7 +18,8 @@ internal static class FixSimRange {
     internal static long Grids;
 
     // vanilla draws about two chunks out and forces the next ring off. four covers that window around a client who is not the host.
-    internal const int WindowRadius = 4;
+    // the host picks it in the multiplayer settings (Host Performance tab). 4 is the 5.5.5 value, lower is cheaper for the host.
+    internal static int WindowRadius => HostPerfSettings.SimRadius;
 
     static FieldInfo _table;
     static bool _gateMiss;
@@ -121,10 +122,11 @@ internal static class FixSimRange {
         Vector2Int chunk = world.BlockToChunkPos(world.WorldToBlockPos(pos));
         int maxX = table.GetLength(0) - 1;
         int maxY = table.GetLength(1) - 1;
-        for (int y = chunk.y - WindowRadius; y <= chunk.y + WindowRadius; y++) {
+        int r = WindowRadius;
+        for (int y = chunk.y - r; y <= chunk.y + r; y++) {
             if ((uint)y > (uint)maxY)
                 continue;
-            for (int x = chunk.x - WindowRadius; x <= chunk.x + WindowRadius; x++) {
+            for (int x = chunk.x - r; x <= chunk.x + r; x++) {
                 if ((uint)x > (uint)maxX)
                     continue;
                 table[x, y] = true;

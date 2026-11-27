@@ -27,14 +27,14 @@ internal static class EvidenceCrystal
 
 	internal static void Host(SyncInfo si)
 	{
-		if (si == null || si.go == null)
+		if (!FindTheBug.On || si == null || si.go == null)
 			return;
 		Note(si, si.go.transform.position, si.go.transform.position, true);
 	}
 
 	internal static void Client(SyncInfo si)
 	{
-		if (si == null || si.go == null)
+		if (!FindTheBug.On || si == null || si.go == null)
 			return;
 		Vector2 raw = si._position.Value;
 		Note(si, si.go.transform.position, raw, false);

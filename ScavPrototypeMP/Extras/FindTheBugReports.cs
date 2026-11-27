@@ -35,7 +35,8 @@ namespace Together {
         static int _layerSeen = int.MinValue;
 
         internal static void Tick() {
-            if (!Net.IsRunning) {
+            // diagnostics only. FindTheBug=false (or mpverbose off) skips the scene scans entirely.
+            if (!Net.IsRunning || !KrokV5Optimization.FindTheBug.On) {
                 return;
             }
             int layer = WorldGeneration.world != null ? WorldGeneration.world.biomeDepth : -1;
@@ -789,6 +790,7 @@ namespace Together {
     [HarmonyPatch(typeof(Item), nameof(Item.HandleDecay))]
     static class FindTheBug_Decay {
         static void Postfix(Item __instance) {
+            if (!KrokV5Optimization.FindTheBug.On) return;
             FindTheBugReports.NoteDecay(__instance);
         }
     }
@@ -796,7 +798,7 @@ namespace Together {
     [HarmonyPatch(typeof(BatteryItem), "Update")]
     static class FindTheBug_Battery {
         static void Postfix(BatteryItem __instance) {
-            if (__instance == null) {
+            if (__instance == null || !KrokV5Optimization.FindTheBug.On) {
                 return;
             }
             Item item = __instance.GetComponent<Item>();

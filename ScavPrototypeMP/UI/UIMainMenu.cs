@@ -2364,6 +2364,12 @@ public static class UIMainMenu {
             SpriteReplacerPlugin.SyncSpeciesCache();
         },
     };
+    // host-only performance knobs (sim radius). clients can see it but only the host's value is used.
+    internal static SettingsTab _hostperf_setting_tab = new SettingsTab {
+        name = "mmst_hostperf",
+        settings_origin = typeof(HostPerfSettings),
+        on_reset = () => { SettingsJsonThing.json.Save(); },
+    };
     internal static SettingsTab _bugreport_setting_tab = null;
     public static SettingsTab cur_settings_tab = _general_setting_tab;
     public static List<SettingsTab> ALL_SETTINGS = new List<SettingsTab> {
@@ -2373,6 +2379,7 @@ public static class UIMainMenu {
         _gui_setting_tab,
         _language_setting_tab,
         _skins_setting_tab,
+        _hostperf_setting_tab,
     };
 
     // The language page starts in the preview state; only an explicit Save/Reset marks it saved.

@@ -58,6 +58,8 @@ internal static class HostPhysProbe {
     static int _groundMask = int.MinValue;
 
     internal static void Tick() {
+        if (!KrokV5Optimization.FindTheBug.On)
+            return;
         float now = Time.unscaledTime;
         if (_next < 0f) {
             _next = now + Period;
@@ -76,7 +78,7 @@ internal static class HostPhysProbe {
     }
 
     internal static void NoteClient(SyncInfo si, Vector2 before, Vector2 applied, Rigidbody2D rb, bool owned, bool pasted) {
-        if (si == null || si.go == null || Net.IsServer || !IsFar()) {
+        if (!KrokV5Optimization.FindTheBug.On || si == null || si.go == null || Net.IsServer || !IsFar()) {
             return;
         }
 
