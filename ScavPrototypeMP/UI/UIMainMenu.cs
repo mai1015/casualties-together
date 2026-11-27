@@ -2762,6 +2762,11 @@ public static class UIMainMenu {
 
     // save here. the apply button is too late for the next game.
     internal static void CommitSkinSetting(FieldInfo f) {
+        // the vanilla settings menu has no Apply that writes mp_settings.json, so save host knobs right away.
+        if (f != null && f.DeclaringType == typeof(HostPerfSettings)) {
+            SettingsJsonThing.json.Save();
+            return;
+        }
         if (f == null || f.DeclaringType != typeof(SkinSettings)) return;
         SettingsJsonThing.json.Save();
         if (f.Name == nameof(SkinSettings.shareSkins)) {
