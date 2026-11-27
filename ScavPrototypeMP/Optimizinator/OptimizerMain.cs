@@ -74,9 +74,8 @@ public static class OptimizerMain {
         Try(typeof(FixSimRange));
         Try(typeof(IKHandle_LocalSolve_MultiplayerPatch));
         FindTheBug.Install(_harmony);
-        Try(typeof(ItemTick));
-        Try(typeof(HeldSeat));
-        Try(typeof(BodyCache));
+        // ItemTick, HeldSeat and BodyCache live in namespace Together with [HarmonyPatch], so
+        // Plugin.DoHarmonyPatchAll already applies them. patching them again here ran each hook twice per call.
         _reportAt = Time.realtimeSinceStartup + Mathf.Max(1f, ReportSeconds.Value);
         Log.LogDebug($"[KrokV5Opt] v{OptimizerMain.Version} compress={CompressPooling.Value} imgui={CacheImguiStyles.Value}");
 
