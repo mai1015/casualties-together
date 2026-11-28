@@ -216,12 +216,25 @@ static class ElderThornbackBehaviour_Update_MultiplayerPatch {
 
 [HarmonyPatch(typeof(ElderThornbackBehaviour), nameof(ElderThornbackBehaviour.OnDestroy))]
 static class ElderThornbackBehaviour_OnDestroy_MultiplayerPatch {
-    static bool Prefix(ElderThornbackBehaviour __instance) {
+    static bool Prefix(ElderThornbackBehaviour __instance, ref ThornbackDefeatSync.Pin __state) {
+        __state = default;
         if (__instance.build == null) {
             return false;
         }
         if (!Net.IsRunning) return true;
-        if (__instance.build.GetHealth() <= 0) {
+
+        // a client's health is stale here. the reward comes from the host's message instead.
+        if (Net.IsClient) {
+            return ThornbackDefeatSync.Client_OnDestroy();
+        }
+
+        // CheckDamage destroys a building under 0.5, but stock only rewards at 0 or less.
+        BuildingEntity build = __instance.build;
+        float hp = build.GetHealth();
+        if (hp > 0f && hp < 0.5f) {
+            build.SetHealth(0f, false);
+        }
+        if (build.GetHealth() <= 0) {
             foreach (var nb in NetBody.GetBodiesInRadius(__instance.transform.position, ElderThornbackBehaviour.maxDistance)) {
                 if (nb.IsBodyLocal()) { continue; }
 
@@ -230,8 +243,14 @@ static class ElderThornbackBehaviour_OnDestroy_MultiplayerPatch {
                 body.happiness += 40f;
                 body.caffeinated += 600f;
             }
+            ThornbackDefeatSync.Server_Announce(__instance.transform.position);
         }
+        __state = ThornbackDefeatSync.PinLocal();
         return true;
+    }
+
+    static void Postfix(ThornbackDefeatSync.Pin __state) {
+        ThornbackDefeatSync.Unpin(__state);
     }
 }
 
