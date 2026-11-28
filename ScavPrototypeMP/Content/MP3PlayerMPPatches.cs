@@ -45,10 +45,20 @@ public static class MP3Menu_LoadAllMusic_MultiplayerPatch {
         if (!Multiplayer.IsNetworkActiveAndIsClient()) {
             if (Multiplayer.IsNetworkActiveAndIsServer()) {
                 Multiplayer.DoMultiplayerStatusMessageLog("SERVER: Sending custom music list to players.");
-                MP3PlayerServerAudioStreamer.Server_SendMusicList();
+                // other mods can wrap this coroutine and reorder MP3Menu.clips and dropdownList once it ends
+                // (QoL Unknown moves custom songs to the front). sending here gave clients the old order, so
+                // the index a client picked played a different song. send after the whole chain is done.
+                Plugin.StartCoroutine(SendMusicListAfterLoad());
             } else {
                 Multiplayer.DoMultiplayerStatusMessageLog("Finished loading custom music.");
             }
+        }
+    }
+
+    static IEnumerator SendMusicListAfterLoad() {
+        yield return null;
+        if (Multiplayer.IsNetworkActiveAndIsServer() && MP3Menu.dropdownList != null) {
+            MP3PlayerServerAudioStreamer.Server_SendMusicList();
         }
     }
 
