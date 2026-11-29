@@ -281,9 +281,6 @@ public class ClientMain : MonoBehaviour {
 
                     if (cansendsyncnow) {
                         ClientMain.Client_SendCharacterSyncPacket();
-                        // never set before, so the 10-28Hz gate above always passed and every client sent a
-                        // movement packet (plus ragdoll data) every rendered frame for the host to process.
-                        _last_sync_time = Time.realtimeSinceStartupAsDouble;
                     }
                 }
             }
