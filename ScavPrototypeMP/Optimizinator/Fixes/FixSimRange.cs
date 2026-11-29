@@ -19,7 +19,9 @@ internal static class FixSimRange {
 
     // vanilla draws about two chunks out and forces the next ring off. four covers that window around a client who is not the host.
     // the host picks it in the multiplayer settings (Host Performance tab). 4 is the 5.5.5 value, lower is cheaper for the host.
-    internal static int WindowRadius => HostPerfSettings.SimRadius;
+    // only the host uses its setting. a client (or single player) keeps 4, so a player who picked 3x3 for hosting
+    // doesn't shrink their own simulation when they join someone else's game.
+    internal static int WindowRadius => Net.IsRunning && Net.IsServer ? HostPerfSettings.SimRadius : HostPerfSettings.MaxSimRadius;
 
     static FieldInfo _table;
     static bool _gateMiss;
